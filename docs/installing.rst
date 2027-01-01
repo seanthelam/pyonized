@@ -1,34 +1,35 @@
-Installing ``whampy``
-=====================
+Installing
+==========
 
-Requirements
-------------
-
-This package has the following dependencies:
-
-* `Python <http://www.python.org>`_ 3.10 or later
-* `Numpy <http://www.numpy.org>`_ 1.26 or later
-* `Astropy <http://www.astropy.org>`_ 5.3 or later
-* `SciPy <http://scipy.org>`_ 1.13 or later
-* `PyNeb <https://github.com/Morisset/PyNeb_devel>`_ 1.1 or later
-* `matplotlib <http://matplotlib.org>`_ 3.8 or later
-* `seaborn <https://seaborn.pydata.org/index.html>`_ 0.12 or later
-
-Installation
-------------
-
-You can install pyonized using pip::
-
-  pip install pyonized
-
-To stall the latest developer version of pyonized you can type::
+pyonized needs Python 3.10 or later::
 
     git clone https://github.com/Deech08/pyonized.git
     cd pyonized
-    python setup.py install
+    pip install -e ".[test,notebooks]"
 
-You may need to add the ``--user`` option to the last line `if you do not
-have root access <https://docs.python.org/2/install/#alternate-installation-the-user-scheme>`_.
-You can also install the latest developer version in a single line with pip::
+3D dust maps
+------------
 
-    pip install git+https://github.com/Deech08/pyonized.git
+On Linux and macOS::
+
+    pip install -e ".[dustmaps]"
+
+On Windows, ``dustmaps`` cannot install normally because it requires ``healpy``,
+which has no Windows build. Install it without that dependency::
+
+    pip install --no-deps dustmaps
+    pip install h5py requests tqdm progressbar2 six
+
+pyonized then supplies the few functions ``dustmaps`` needs from
+``astropy-healpix``.
+
+Next, choose where the maps go and download one. They are several gigabytes::
+
+    from dustmaps.config import config
+    config["data_dir"] = "/path/to/maps"
+
+    import pyonized as py
+    py.MapDust.fetch("edenhofer2023")
+
+On Windows, import ``pyonized`` and call ``MapDust`` rather than importing the
+``dustmaps`` query classes yourself. ``dustmaps.config`` is safe to import directly.

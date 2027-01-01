@@ -1,6 +1,7 @@
 Data directory
 ==============
 
-This directory contains data files included with the package source
-code distribution. Note that this is intended only for relatively small files
-- large files should be externally hosted and downloaded as needed.
+``zgr23_extinction_curve.txt``
+    Zhang, Green & Rix (2023) extinction curve: wavelength in nm, and magnitudes
+    of extinction per unit of their scalar extinction ``E``. This is the curve
+    that goes with the Edenhofer et al. map (https://doi.org/10.5281/zenodo.6674521).

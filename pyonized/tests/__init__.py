@@ -1,3 +1,1 @@
-"""
-This module contains package tests.
-"""
+"""Tests for pyonized."""

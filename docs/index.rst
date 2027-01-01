@@ -1,18 +1,13 @@
-lampy Documentation
--------------------
+pyonized
+========
 
-This is the documentation for lampy.
+Forward modelling of optical line emission from diffuse ionized gas through 3D dust.
 
 .. toctree::
    :maxdepth: 2
-   :caption: Contents:
 
-installing.rst
-intensity_graphs.rst
+   installing
+   method
+   api
 
-Indices and tables
-==================
-
-* :ref:`genindex`
-* :ref:`modindex`
-* :ref:`search`
+Executed example notebooks are in the ``notebooks`` folder of the repository.

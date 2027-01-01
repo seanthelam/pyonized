@@ -1,104 +1,59 @@
-from scipy.interpolate import interp1d
+"""Wavelength dependence of dust extinction."""
+from importlib.resources import files
 
-class Extinction:
-    def __init__(self, dustmap, lbd):
-        """
-        Initialize the Extinction class with the given dustmap and coordinates
+import numpy as np
 
-        Parameters
-        ----------
-        dustmap : object
-            The dustmap query object ('Edenhofer2023Query', 'MarshallQuery', 'BayestarQuery').
-        lbd : SkyCoord
-            Sky coordinates for the extinction query.
-        """
-        
-        self.dustmap = dustmap
-        self.lbd = lbd
-        self.extinction_curve = self._read_extinction_curve("extinction_curve.txt")
-        self.extinction_data_ha, self.extinction_data_hb = self._get_extinction_parameters()
+__all__ = ["ExtinctionLaw", "ZGR23_AV_PER_E"]
 
-    def _read_extinction_curve(self, filepath):
-        """
-        Read the extinction curve from the file.
 
-        Parameters
-        ----------
-        filepath : string
-            Path to the file containing the extinction curve data.
+def _zgr23():
+    with (files("pyonized") / "data" / "zgr23_extinction_curve.txt").open() as f:
+        nm, curve = np.loadtxt(f, skiprows=1).T
+    return nm * 10.0, curve
 
-        Returns
-        -------
-        dict : a dictionary with wavelength as keys (in nanometers) and extinction values as values
-        """
-        
-        # Read the extinction curve from the file
-        data = np.loadtxt(filepath, skiprows=1)
-        wavelength = data[:, 0] # First column: wavelength in nanometers
-        extinction = data[:, 1] # Second column: extinction values
-        return {'wavelength': wavelength, 'extinction':extinction}
-    
-    def _get_extinction_parameters(self):
-        """
-        Get the extinction parameters for the specified dustmap.
 
-        Returns
-        -------
-        extinction_data_ha, extinction_data_hb : array
-            Extinction data for H-alpha and H-beta.
-        """
+ZGR23_AV_PER_E = float(np.interp(5500.0, *_zgr23()))
+"""A(5500 A) per unit of Zhang, Green & Rix (2023) ``E``, read from their curve."""
 
-        if self.dustmap is None:
-            return np.ones_like(self.lbd.l.value), np.ones_like(self.lbd.l.value) # Default extinction values if dustmap is None
 
-        if isinstance(self.dustmap, Edenhofer2023Query):
-            eden_extinction = self.dustmap(self.lbd, mode='mean')
-            
-            extinction_data_ha = self._convert_zgr23_to_extinction(656.3) * eden_extinction * 2.8
-            extinction_data_hb = self._convert_zgr23_to_extinction(486.1) * eden_extinction * 2.8
+class ExtinctionLaw:
+    """``A(wavelength) / A(V)``.
 
-        elif isinstance(self.dustmap, MarshallQuery):
-            wave_Ks = 2.17 * u.micron
-            A_KS_to_A_v = 1. / extinction_law(np.array([wave_Ks.to(u.AA).value]), 1.)
-            wave_ha = np.array([6562.8]) * u.AA
-            A_V_to_A_ha = extinction_law(wave_ha.to(u.AA).value, 1.)
-            wave_hb = np.array([4861.32]) * u.AA
-            A_V_to_A_hb = extinction_law(wave_hb.to(u.AA).value, 1.)
-            
-            extinction_data_ha = 10 ** (-0.4 * A_KS_to_A_v * A_V_to_A_ha * self.dustmap.query(self.lbd))
-            extinction_data_hb = 10 ** (-0.4 * A_KS_to_A_v * A_V_to_A_hb * self.dustmap.query(self.lbd))
+    Parameters
+    ----------
+    name : str or callable
+        ``"fitzpatrick99"``, ``"ccm89"``, ``"odonnell94"``, ``"fm07"`` (fixed
+        R_V = 3.1), ``"zgr23"`` (fixed curve, for the Edenhofer map), or any
+        function of wavelength in Angstrom.
+    rv : float
+        R_V, for the laws that use it.
+    """
 
-        elif isinstance(self.dustmap, BayestarQuery):
-            bayestar_extinction = self.dustmap.query(self.lbd)
-            
-            extinction_data_ha = self._convert_zgr23_to_extinction(656.3) * bayestar_extinction * 2.742
-            extinction_data_hb = self._convert_zgr23_to_extinction(486.1) * bayestar_extinction * 2.742
+    def __init__(self, name="fitzpatrick99", rv=3.1):
+        known = ("fitzpatrick99", "ccm89", "odonnell94", "fm07", "zgr23")
+        if not callable(name) and name not in known:
+            raise ValueError(f"Unknown extinction law {name!r}; choose from {known}")
+        if name in ("fm07", "zgr23") and rv != 3.1:
+            raise ValueError(f"{name} has a fixed shape; rv cannot be changed")
+        self.name, self.rv = name, rv
 
+    def __call__(self, wavelength):
+        wave = np.atleast_1d(np.asarray(wavelength, float))
+        if callable(self.name):
+            out = np.asarray(self.name(wave), float)
+        elif self.name == "zgr23":
+            x, curve = _zgr23()
+            if wave.min() < x[0] or wave.max() > x[-1]:
+                raise ValueError(
+                    f"the zgr23 curve covers {x[0]:.0f}-{x[-1]:.0f} A; use another law for bluer or redder lines"
+                )
+            out = np.interp(wave, x, curve) / ZGR23_AV_PER_E
         else:
-            raise ValueError(f"Unknown dustmap class: {dustmap}")
+            import extinction
 
-        return extinction_data_ha, extinction_data_hb
+            law = getattr(extinction, self.name)
+            out = law(wave, 1.0) if self.name == "fm07" else law(wave, 1.0, self.rv)
+        return out if np.ndim(wavelength) else float(out[0])
 
-    def _convert_zgr23_to_extinction(self, wavelength):
-        """
-        Convert the ZGR23 extinction to the specified wavelength.
-
-        Parameters
-        ----------
-        zgr23_extinction : float
-            ZGR23 extinction value.
-        wavelength : float
-            Wavelength in nanometers.
-
-        Returns
-        -------
-        float
-            Extinction value for the specified wavelength.
-        """
-        
-        wavelengths = self.extinction_curve['wavelength']
-        extinctions = self.extinction_curve['extinction']
-        interp_func = interp1d(wavelengths, extinctions, kind='linear', fill_value="extrapolate")
-        extinct = interp_func(wavelength)
-        return extinct
-        
+    def __repr__(self):
+        return f"ExtinctionLaw({self.name!r}, rv={self.rv})"
